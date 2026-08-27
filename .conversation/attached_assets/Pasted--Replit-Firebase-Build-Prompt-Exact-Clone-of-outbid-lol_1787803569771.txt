@@ -1,0 +1,185 @@
+# Replit + Firebase Build Prompt — Exact Clone of outbid.lol (with Location Auto-Detect)
+
+Paste this whole thing into Replit's AI Agent as your first message.
+
+---
+
+## WHAT WE'RE BUILDING
+
+An **exact structural and visual clone of outbid.lol** — same layout, same components, same interaction pattern — with ONE change to the flow: instead of the user manually picking nothing (outbid.lol has no location), our site **auto-detects the visitor's city via IP/geolocation and pre-selects it**, so the visitor only has to choose a **category**. No seed/fake data — the leaderboard starts empty and fills up as real listings/bids come in.
+
+Do not build a "blog" or "article" style site. Do not add hero sections, testimonials, marketing copy blocks, or anything not present in outbid.lol. Match its layout 1:1, section by section, as described below.
+
+---
+
+## TECH STACK
+
+- **Frontend:** Next.js (App Router) + Tailwind CSS — plain, dense, list-style UI (NOT a card-grid marketing site)
+- **Backend/DB:** Firebase — Firestore for data, Firebase Cloud Functions for bid logic + webhooks, Firebase Auth (anonymous or email link) only if needed for claiming a listing
+- **Hosting/Deploy:** Firebase Hosting (connect Replit to Firebase via `firebase-tools`, deploy with `firebase deploy`)
+- **Payments:** Stripe Checkout, triggered from a Cloud Function (Firebase supports Stripe via Cloud Functions — use the official `stripe` npm package server-side)
+- **Location detection:** On page load, call a geolocation API (e.g. `ipapi.co` or the browser's `navigator.geolocation` with a reverse-geocode fallback) to detect the visitor's city + country. Store it in state. Do NOT ask the user to pick a location — only show a small "Change location" link/dropdown in case detection is wrong or they want to browse another city.
+
+---
+
+## EXACT PAGE STRUCTURE (clone this section-by-section)
+
+### 1. Top nav bar
+- Left: site logo/name (text logo is fine, e.g. "outrank.town" or whatever name you choose)
+- Right: nav links — `Leaderboard` | `Categories` | `About`
+
+### 2. Stats strip (directly under nav)
+Single line, small text, centered or left-aligned:
+`[N] online · [N] visitors since launch · see stats →`
+(Live visitor count can be a simple Firestore counter incremented via presence, or a placeholder counter for v1.)
+
+### 3. Page title + toggle
+- Big H1: site name
+- Below it: a small toggle/tab pair: `All-time` | `Today` — switches the sort of the leaderboard between all-time top bids and today's new claims only
+
+### 4. "Made $X since launch" line
+Small line: `This simple side project made $[total revenue] since its launch [N] hours ago` — pull `total revenue` live from Firestore (sum of all bids) and `hours since launch` from a hardcoded launch timestamp.
+
+### 5. Location bar (OUR ADDITION — replaces nothing from the original, sits right above the category bar)
+- Auto-detected city shown as plain text: `Showing: New York, US` with a small `Change` link next to it that opens a simple city search/select dropdown
+- This must NOT block rendering — detect asynchronously, default to a fallback (e.g. "Global") while detecting
+
+### 6. Category bar
+- Horizontal scrollable pill row, exactly like outbid.lol's category bar
+- Each pill shows: category name + total $ currently bid in that category **for the currently-selected city** (e.g. `Restaurants — $340`)
+- First pill is always `All`
+- Clicking a pill filters the leaderboard below to that category (client-side route change, e.g. `/city/new-york/category/restaurants`)
+- A second, shorter row of abbreviated pill labels can be included below the full one, matching outbid.lol's dual-row category nav (optional, skip if it overcomplicates v1)
+
+### 7. Top 3 featured listings (large cards)
+- Only rendered if there are 3+ listings in the current city+category; otherwise skip straight to the "claim now" empty state (see section 10)
+- Each of the top 3 gets a large card with:
+  - Rank badge (`#1`, `#2`, `#3`)
+  - Business logo/image (small square, left-aligned)
+  - Business name (bold, large)
+  - Tagline/description (1–2 lines, truncated)
+  - Current bid amount (large, bold, right-aligned or below name)
+  - Metadata row: category badge, "X days ago" (time since last bid), click count, `see details` link
+  - CTA button: `claim this rank for $[current bid + 1]`
+
+### 8. "Today's top ranking" mini-list
+- Small numbered list (1, 2, 3) of the top listings claimed **today only**, condensed one-line format: `#[rank] [name] — [truncated tagline] $[bid]`
+- `See all` link to a `/today` filtered view
+
+### 9. "Latest activity" live feed
+- Simple bulleted/list feed: `[business name] at #[rank] · $[bid] [time ago]`
+- Pull the most recent 5–10 bid events from Firestore ordered by timestamp descending
+- `Show more` link to expand/paginate
+
+### 10. Main ranked list (rank #4 downward, or #1 downward if fewer than 3 listings)
+- Same card format as the top 3 but more compact (smaller image, tighter spacing)
+- Each row: rank number, logo, name, tagline, current bid, metadata line, `claim this rank for $[current bid + 1]` button
+- **Empty state:** if a city+category combo has zero listings, show a single prominent card: "Be the first to claim #1 in [category] in [city]!" with a `Claim for $[starting bid]` button — no fake/seed listings ever
+
+### 11. Pagination
+- Bottom of list: numbered pagination (`1 2 3 4 … N`) plus quick-jump links (`Top 10`, `Top 20`, etc. — only show jump links that exist given current list length)
+- Show a count line: `1 - 50 of [total]`
+- `Refresh` link/button to manually re-fetch latest data
+
+### 12. Footer
+- `Built by [you] · Powered by [your tool/stack if relevant]`
+- Links: `Rules` · `Terms` · `Privacy` · `Live stats`
+
+---
+
+## DATA MODEL (Firestore)
+
+**cities** (collection)
+- doc id: slug (e.g. `new-york`)
+- name, country, tier (1–4), lat, lng
+
+**categories** (collection)
+- doc id: slug (e.g. `restaurants`)
+- name
+
+**listings** (collection)
+- id (auto)
+- city_id, category_id
+- business_name, url, tagline, logo_url
+- current_bid (number)
+- rank_weight (number, default 1.0 — decays 5%/week, see decay logic below)
+- claimed_at (timestamp), last_refreshed_at (timestamp)
+- click_count (number, default 0)
+- status: `active` | `outbid`
+
+**bids** (subcollection under each listing, or top-level collection with listing_id ref)
+- amount, stripe_payment_id, created_at
+
+**stats** (single doc, `stats/global`)
+- total_revenue, total_visitors, launch_timestamp, online_now (updated via presence)
+
+---
+
+## CORE LOGIC (Cloud Functions)
+
+1. **`claimRank` function** (HTTPS callable, triggered after Stripe payment succeeds via webhook):
+   - Validate the bid is at least current top bid + $1 for that city+category+rank position
+   - Create/update the `listings` doc: set `current_bid`, `rank_weight = 1.0`, `last_refreshed_at = now`
+   - Record a `bids` entry
+   - Increment `stats/global.total_revenue`
+   - Return updated leaderboard order
+
+2. **Weekly decay** (scheduled Cloud Function, runs daily):
+   - For every listing where `last_refreshed_at` is more than 7 days old, multiply `rank_weight` by 0.95
+   - Effective sort value = `current_bid * rank_weight` — this is what determines displayed rank order, NOT raw `current_bid`
+
+3. **Starting bid calculation** (client-side or callable function):
+   - Base by city tier: Tier 1 = $25, Tier 2 = $15, Tier 3 = $10, Tier 4 = $5
+   - ×1.5 multiplier for high-LTV categories (Real Estate, Contractors, Dentists/Med Spas)
+   - First 3 listings in a brand-new city+category combo get 50% off
+
+4. **Click tracking**: increment `click_count` on the listing when its outbound URL is clicked (simple `onClick` → Firestore increment, don't block navigation)
+
+---
+
+## LOCATION DETECTION LOGIC (client-side)
+
+```
+On page load:
+1. Try navigator.geolocation.getCurrentPosition() → reverse geocode lat/lng to nearest supported city in Firestore `cities` collection
+2. If denied/unavailable, fall back to IP-based lookup (ipapi.co or similar free tier) → match to nearest supported city
+3. If no match found in our supported city list, default to the nearest Tier-1 city in that country, or show "Global" and prompt user to pick manually
+4. Store selected city in URL as a route param (/city/[citySlug]) so it's shareable and the "Change location" dropdown just does a route change
+```
+
+---
+
+## COUNTRIES + CITIES TO SEED (structure only — NO fake listings)
+
+Countries: United States, United Kingdom, United Arab Emirates, Australia, Canada
+
+Create empty city documents (name + tier only, zero listings) for ~8–10 major cities per country across the 4 tiers, e.g.:
+- US: New York (T1), Los Angeles (T1), Chicago (T2), Austin (T3), etc.
+- UK: London (T1), Manchester (T2), Bristol (T3), etc.
+- UAE: Dubai (T1), Abu Dhabi (T2), Sharjah (T3), etc.
+- Australia: Sydney (T1), Melbourne (T2), Brisbane (T3), etc.
+- Canada: Toronto (T2), Ottawa (T3), etc.
+
+Categories (create as empty docs, zero listings): Restaurants, Coffee Shops, Nightlife, Barbershops & Salons, Gyms & Personal Trainers, Real Estate Agents, Dentists & Med Spas, Contractors & Home Services
+
+---
+
+## WHAT NOT TO DO
+
+- Do NOT add a hero section, marketing copy, testimonial carousel, or "why choose us" blocks — outbid.lol has none of that
+- Do NOT seed any fake listings or fake bids — every number on the live site must come from real Firestore data, starting at zero
+- Do NOT build user accounts/login for v1 — claiming a rank just needs an email + payment, no password
+- Do NOT make the location picker mandatory or block the page — it's a convenience pre-fill, always overridable
+
+---
+
+## BUILD ORDER
+
+1. Set up Firebase project (Firestore, Hosting, Functions) and connect it in Replit
+2. Build the static layout matching sections 1–12 above with mock/empty state only (no data yet)
+3. Wire Firestore reads for cities, categories, listings, stats
+4. Add location auto-detect + city route param
+5. Add category filter routing
+6. Build the claim/outbid flow with Stripe Checkout + webhook → Cloud Function
+7. Add decay scheduled function
+8. Deploy to Firebase Hosting

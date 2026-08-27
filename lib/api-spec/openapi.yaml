@@ -3,13 +3,21 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Outrank leaderboard API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: leaderboard
+    description: Ranked local business listings
+  - name: directory
+    description: Supported cities and categories
+  - name: activity
+    description: Recent bid activity
+  - name: claims
+    description: Claim and bid checkout intents
 paths:
   /healthz:
     get:
@@ -24,7 +32,150 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /leaderboard:
+    get:
+      operationId: getLeaderboard
+      tags: [leaderboard]
+      summary: Get the ranked listings for a city and category
+      parameters:
+        - $ref: "#/components/parameters/CitySlug"
+        - $ref: "#/components/parameters/CategorySlug"
+        - name: timeframe
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all-time, today]
+            default: all-time
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: Ranked listings and pagination
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardResponse"
+  /stats:
+    get:
+      operationId: getStats
+      tags: [leaderboard]
+      summary: Get public launch statistics
+      responses:
+        "200":
+          description: Public stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stats"
+  /cities:
+    get:
+      operationId: getCities
+      tags: [directory]
+      summary: List supported cities
+      responses:
+        "200":
+          description: Supported cities
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/City"
+  /categories:
+    get:
+      operationId: getCategories
+      tags: [directory]
+      summary: List supported categories
+      responses:
+        "200":
+          description: Supported categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
+  /activity:
+    get:
+      operationId: getActivity
+      tags: [activity]
+      summary: Get the latest public bid activity
+      parameters:
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 10
+      responses:
+        "200":
+          description: Latest activity items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityItem"
+  /claims/checkout:
+    post:
+      operationId: createClaimCheckout
+      tags: [claims]
+      summary: Create a checkout intent for claiming a rank
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimCheckoutInput"
+      responses:
+        "201":
+          description: Checkout intent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimCheckout"
 components:
+  parameters:
+    CitySlug:
+      name: city
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    CategorySlug:
+      name: category
+      in: query
+      required: false
+      schema:
+        type: string
+        default: all
   schemas:
     HealthStatus:
       type: object
@@ -33,4 +184,169 @@ components:
           type: string
       required:
         - status
+    City:
+      type: object
+      required: [slug, name, country, countryCode, tier]
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        country:
+          type: string
+        countryCode:
+          type: string
+        tier:
+          type: integer
+          minimum: 1
+          maximum: 4
+    Category:
+      type: object
+      required: [slug, name, totalBid]
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        totalBid:
+          type: number
+          minimum: 0
+    Listing:
+      type: object
+      required:
+        [id, rank, businessName, tagline, currentBid, category, city, claimedAt, lastBidAt, clickCount]
+      properties:
+        id:
+          type: string
+        rank:
+          type: integer
+          minimum: 1
+        businessName:
+          type: string
+        tagline:
+          type: string
+        url:
+          type: ["string", "null"]
+        logoUrl:
+          type: ["string", "null"]
+        currentBid:
+          type: number
+          minimum: 0
+        category:
+          type: string
+        categorySlug:
+          type: string
+        city:
+          type: string
+        citySlug:
+          type: string
+        claimedAt:
+          type: ["string", "null"]
+          format: date-time
+        lastBidAt:
+          type: ["string", "null"]
+          format: date-time
+        clickCount:
+          type: integer
+          minimum: 0
+    Pagination:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    LeaderboardResponse:
+      type: object
+      required: [city, category, listings, pagination, featured, todayTop]
+      properties:
+        city:
+          $ref: "#/components/schemas/City"
+        category:
+          $ref: "#/components/schemas/Category"
+        listings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Listing"
+        featured:
+          type: array
+          items:
+            $ref: "#/components/schemas/Listing"
+        todayTop:
+          type: array
+          items:
+            $ref: "#/components/schemas/Listing"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    Stats:
+      type: object
+      required: [onlineNow, totalVisitors, totalRevenue, launchTimestamp]
+      properties:
+        onlineNow:
+          type: integer
+          minimum: 0
+        totalVisitors:
+          type: integer
+          minimum: 0
+        totalRevenue:
+          type: number
+          minimum: 0
+        launchTimestamp:
+          type: string
+          format: date-time
+    ActivityItem:
+      type: object
+      required: [id, businessName, rank, bid, createdAt, city, category]
+      properties:
+        id:
+          type: string
+        businessName:
+          type: string
+        rank:
+          type: integer
+        bid:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        city:
+          type: string
+        category:
+          type: string
+    ClaimCheckoutInput:
+      type: object
+      required: [citySlug, categorySlug, businessName, email, bidAmount]
+      properties:
+        citySlug:
+          type: string
+          minLength: 1
+        categorySlug:
+          type: string
+          minLength: 1
+        businessName:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+        bidAmount:
+          type: number
+          minimum: 1
+        website:
+          type: string
+    ClaimCheckout:
+      type: object
+      required: [checkoutUrl, minimumBid]
+      properties:
+        checkoutUrl:
+          type: string
+        minimumBid:
+          type: number
+        message:
+          type: string
 
